@@ -1,5 +1,4 @@
 use std::{
-    collections::VecDeque,
     fmt,
     io::{Write, stdin, stdout},
     process::exit,
@@ -43,7 +42,7 @@ fn main() {
 struct Board {
     grid: [Option<Symbol>; 9],
     turn: Symbol,
-    move_stack: VecDeque<usize>,
+    move_stack: Vec<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,7 +67,7 @@ fn minimax(board: &Board) -> usize {
             continue;
         };
 
-        let score = get_best_score(&mut board, turn);
+        let score = get_best_score(&mut board, turn, 0);
 
         board.undo_move().unwrap();
 
@@ -81,24 +80,29 @@ fn minimax(board: &Board) -> usize {
     best_move
 }
 
-fn get_best_score(mut board: &mut Board, maximizing_sym: Symbol) -> i32 {
+fn get_best_score(board: &mut Board, maximizing_sym: Symbol, depth: i32) -> i32 {
     if let Some(state) = board.check_winner() {
         return match state {
-            TerminalStates::Winner(symbol) if symbol == maximizing_sym => 1,
-            TerminalStates::Winner(_) => -1,
+            TerminalStates::Winner(symbol) => {
+                if symbol == maximizing_sym {
+                    10 - depth
+                } else {
+                    -10 + depth
+                }
+            }
             TerminalStates::Tie => 0,
         };
     }
 
     if board.turn == maximizing_sym {
-        let mut best_score = -999;
+        let mut best_score = i32::MIN;
 
         for idx in 0..9 {
             let Ok(_) = board.make_move(idx) else {
                 continue;
             };
 
-            let score = get_best_score(&mut board, maximizing_sym);
+            let score = get_best_score(board, maximizing_sym, depth + 1);
 
             board.undo_move().unwrap();
 
@@ -107,14 +111,14 @@ fn get_best_score(mut board: &mut Board, maximizing_sym: Symbol) -> i32 {
 
         best_score
     } else {
-        let mut worst_score = 999;
+        let mut worst_score = i32::MAX;
 
         for idx in 0..9 {
             let Ok(_) = board.make_move(idx) else {
                 continue;
             };
 
-            let score = get_best_score(&mut board, maximizing_sym);
+            let score = get_best_score(board, maximizing_sym, depth + 1);
 
             board.undo_move().unwrap();
 
@@ -136,7 +140,7 @@ impl Board {
             } else {
                 Symbol::O
             },
-            move_stack: VecDeque::new(),
+            move_stack: Vec::new(),
         }
     }
 
@@ -155,13 +159,14 @@ impl Board {
 
             inp_buf.clear();
             stdin().read_line(&mut inp_buf).unwrap();
+            inp_buf = inp_buf.trim().to_owned();
 
-            if inp_buf.trim() == "q" {
+            if inp_buf == "q" {
                 println!("Exiting..");
                 exit(0);
             }
 
-            let Ok(mut num) = inp_buf.trim().parse::<usize>() else {
+            let Ok(mut num) = inp_buf.parse::<usize>() else {
                 continue;
             };
 
@@ -186,7 +191,7 @@ impl Board {
 
         self.grid[idx] = Some(self.turn);
 
-        self.move_stack.push_front(idx);
+        self.move_stack.push(idx);
         self.swap_turn();
         Ok(())
     }
@@ -194,7 +199,7 @@ impl Board {
     fn undo_move(&mut self) -> Result<(), &'static str> {
         let idx = self
             .move_stack
-            .pop_front()
+            .pop()
             .ok_or("Move stack is empty, there are no earlier moves")?;
         self.grid[idx].take();
         self.swap_turn();
@@ -213,10 +218,6 @@ impl Board {
             [2, 4, 6],
         ];
 
-        if self.grid.iter().all(|i| i.is_some()) {
-            return Some(TerminalStates::Tie);
-        }
-
         for state in WIN_STATES {
             let line = state.map(|i| self.grid[i]);
 
@@ -225,6 +226,10 @@ impl Board {
                     return Some(TerminalStates::Winner(sym));
                 }
             }
+        }
+
+        if self.grid.iter().all(|i| i.is_some()) {
+            return Some(TerminalStates::Tie);
         }
 
         None
@@ -244,10 +249,16 @@ impl fmt::Display for Board {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut board = vec![];
 
-        for (cell, idx) in self.grid.iter().zip('1'..='9') {
+        for (i, (cell, idx)) in self.grid.iter().zip('1'..='9').enumerate() {
             match cell {
                 Some(symbol) => {
-                    board.push(symbol.to_string());
+                    if let Some(last) = self.move_stack.last()
+                        && i == *last
+                    {
+                        board.push(format!("\x1b[7m{symbol}\x1b[0m"));
+                    } else {
+                        board.push(symbol.to_string());
+                    }
                 }
                 None => {
                     board.push(format!("\x1b[2m{idx}\x1b[0m"));
